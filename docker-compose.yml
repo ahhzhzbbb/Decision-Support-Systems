@@ -1,0 +1,59 @@
+name: dorm-dss
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: dorm-dss-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-dorm_dss}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-admin}
+    ports:
+      # Default host port 5433 avoids conflict with local Windows PostgreSQL on 5432
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - dorm_dss_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-dorm_dss}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  be:
+    build:
+      context: ./be
+      dockerfile: Dockerfile
+    container_name: dorm-dss-be
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-dorm_dss}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-admin}
+      SERVER_PORT: 8080
+      DSS_SOLVER_ENGINE: ${DSS_SOLVER_ENGINE:-HIGHS}
+      DSS_SOLVER_TIME_LIMIT_SECONDS: ${DSS_SOLVER_TIME_LIMIT_SECONDS:-30}
+      DSS_AUTO_SEED: ${DSS_AUTO_SEED:-true}
+    ports:
+      - "${BE_PORT:-8080}:8080"
+
+  fe:
+    build:
+      context: ./fe
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    container_name: dorm-dss-fe
+    restart: unless-stopped
+    depends_on:
+      be:
+        condition: service_healthy
+    ports:
+      - "${FE_PORT:-3000}:80"
+
+volumes:
+  dorm_dss_pgdata:
